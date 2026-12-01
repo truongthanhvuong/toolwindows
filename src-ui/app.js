@@ -125,6 +125,10 @@
   // --- 1. RUST IPC INVOKER ---
 
   async function invokeRust(command, payload = {}) {
+    const isLightPoll = command === "get_install_logs" || command === "get_system_telemetry" || command === "get_app_version";
+    const timeoutMs = isLightPoll ? 10000 : 120000;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
 
     try {
 
@@ -140,7 +144,7 @@
 
       }
 
-      const res = await fetch("/api/rust-invoke", {
+      const fetchOpts = {
 
         method: "POST",
 
@@ -148,7 +152,10 @@
 
         body: JSON.stringify({ command, payload, ...payload }),
 
-      });
+      };
+      if (ctrl) fetchOpts.signal = ctrl.signal;
+
+      const res = await fetch("/api/rust-invoke", fetchOpts);
 
       if (res.ok) {
 
@@ -164,6 +171,8 @@
 
       console.warn("[Rust IPC Fallback]", command, err);
 
+    } finally {
+      if (timer) clearTimeout(timer);
     }
 
     return null;
@@ -2147,13 +2156,18 @@ getAppIconMarkup(app) +
       if (typeof openUniversalLog === "function") {
         openUniversalLog();
       }
-      showToast("Cài Đặt", "Đang tiến hành cài đặt " + (pkgId || appId) + " qua Winget...", "info");
+      const targetPkg = pkgId || appId;
+      showToast("Cài Đặt", "Đang gửi yêu cầu cài đặt " + targetPkg + "...", "info");
 
       try {
 
-        const res = await invokeRust("install_apps", { app: pkgId || appId, name: appId });
+        const res = await invokeRust("install_apps", { app: targetPkg, name: appId });
 
-        showToast("Cài Đặt", (res && res.message) || ("Đã gửi lệnh cài đặt " + appId), "success");
+        if (res && res.success) {
+          showToast("Hàng Đợi Cài Đặt", res.message || ("Đã đưa " + targetPkg + " vào hàng đợi cài đặt."), "info");
+        } else {
+          showToast("Lỗi Cài Đặt", (res && res.message) || ("Không thể kết nối Engine để cài đặt " + targetPkg), "error");
+        }
 
       } catch (err) {
 
@@ -2300,23 +2314,18 @@ getAppIconMarkup(app) +
 
 
 
-        for (const app of selectedApps) {
+        const pkgIds = selectedApps.map(a => a.winget || a.choco || a.id);
 
-          const pkgId = app.winget || app.choco || app.id;
-
-          try {
-
-            await invokeRust("install_apps", { app: pkgId, name: app.content || pkgId });
-
-          } catch (ex) {
-
-            console.error("Install failed for", pkgId, ex);
-
+        try {
+          const res = await invokeRust("install_apps", { apps: pkgIds });
+          if (res && res.success) {
+            showToast("Hàng Đợi Cài Đặt", res.message || ("Đã đưa " + pkgIds.length + " ứng dụng vào hàng đợi cài đặt tuần tự!"), "info");
+          } else {
+            showToast("Lỗi Cài Đặt", (res && res.message) || "Không thể kết nối tới Engine để cài đặt hàng loạt!", "error");
           }
-
+        } catch (ex) {
+          showToast("Lỗi Cài Đặt", "Lỗi khi gửi hàng đợi cài đặt: " + ex, "error");
         }
-
-        showToast("Hoàn Tất", "Đã kích hoạt quá trình cài đặt hàng loạt!", "success");
 
       });
 
@@ -3682,11 +3691,19 @@ getAppIconMarkup(app) +
 
 
 
+  let isPollingTelemetry = false;
+
   async function pollSystemTelemetry() {
 
-    const data = await invokeRust("get_system_telemetry", {});
+    if (isPollingTelemetry) return;
 
-    if (!data) return;
+    isPollingTelemetry = true;
+
+    try {
+
+      const data = await invokeRust("get_system_telemetry", {});
+
+      if (!data) return;
 
 
 
@@ -4263,6 +4280,12 @@ getAppIconMarkup(app) +
     const cardPartDisk = document.getElementById("card-partition-disk-name");
 
     if (cardPartDisk && data.disk_name) cardPartDisk.textContent = `Disk 0: ${data.disk_name}`;
+
+    } finally {
+
+      isPollingTelemetry = false;
+
+    }
 
   }
 
@@ -7070,13 +7093,13 @@ getAppIconMarkup(app) +
 
     if (term) {
 
-      term.innerHTML += `<div class="${res && res.success ? 'text-tertiary' : 'text-error'}">[KẾT QUẢ] ${(res && res.message) || 'Đã gửi lệnh cài đặt'}</div>`;
+      term.innerHTML += `<div class="${res && res.success ? 'text-tertiary' : 'text-error'}">[KẾT QUẢ] ${(res && res.message) || 'Không nhận được phản hồi từ Engine'}</div>`;
 
       term.scrollTop = term.scrollHeight;
 
     }
 
-    showToast(res && res.success ? "Thành Công" : "Lỗi", (res && res.message) || "Hoàn tất cài đặt tùy chỉnh!", res && res.success ? "success" : "error");
+    showToast(res && res.success ? "Thành Công" : "Lỗi", (res && res.message) || "Không thể thực thi cài đặt tùy chỉnh!", res && res.success ? "success" : "error");
 
   };
 
@@ -9180,11 +9203,25 @@ getAppIconMarkup(app) +
 
   // --- 10. HEARTBEAT & LIFECYCLE CONTROLLER ---
 
+  let isSendingHeartbeat = false;
+
   function sendHeartbeat() {
-
-    fetch("/api/heartbeat", { method: "POST" }).catch(() => {});
-
+    if (isSendingHeartbeat) return;
+    isSendingHeartbeat = true;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 3000) : null;
+    fetch("/api/heartbeat", ctrl ? { method: "POST", signal: ctrl.signal } : { method: "POST" })
+      .catch(() => {})
+      .finally(() => {
+        if (t) clearTimeout(t);
+        isSendingHeartbeat = false;
+      });
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") sendHeartbeat();
+  });
+  window.addEventListener("focus", sendHeartbeat);
 
 
 
@@ -9614,7 +9651,7 @@ getAppIconMarkup(app) +
 
     xml += `  <Add OfficeClientEdition="${arch}" Channel="${channel}">\n`;
 
-    xml += `    <Product ID="${finalProdId}" PIDKEY="">\n`;
+    xml += `    <Product ID="${finalProdId}">\n`;
 
     xml += `      <Language ID="${lang}" />\n`;
 
@@ -9687,6 +9724,8 @@ getAppIconMarkup(app) +
       xml += "  <RemoveMSI />\n";
 
     }
+
+    xml += '  <Display Level="Full" AcceptEULA="TRUE" />\n';
 
     xml += "</Configuration>";
 
@@ -9822,6 +9861,8 @@ getAppIconMarkup(app) +
 
   window.installOffice = async function() {
 
+    if (typeof openUniversalLog === "function") openUniversalLog();
+
     logOffice("START", "Khởi động tiến trình tải và cài đặt Office ODT...", "text-primary");
 
     showToast("Cài Đặt Office", "Đang khởi tạo gói triển khai Office...", "info");
@@ -9854,15 +9895,17 @@ getAppIconMarkup(app) +
 
       if (res && res.success) {
 
-        logOffice("SUCCESS", res.message || "Tiến trình cài đặt Office ODT đang chạy ngầm thành công!", "text-tertiary");
+        logOffice("PROGRESS", res.message || "Tiến trình ODT đang tải và cài đặt Office...", "text-tertiary");
 
-        showToast("Office M365", res.message || "Tiến trình cài đặt Office ODT đã khởi động!", "success");
+        showToast("Office M365", res.message || "Tiến trình cài đặt Office ODT đã khởi động!", "info");
 
       } else {
 
-        logOffice("ERROR", (res && res.message) || "Không thể thực thi cài đặt Office", "text-error");
+        const errTxt = (res && res.message) ? res.message : "Không thể kết nối tới dịch vụ nền VUONGTT Engine!";
 
-        showToast("Lỗi Cài Office", res ? res.message : "Thất bại", "error");
+        logOffice("ERROR", errTxt, "text-error");
+
+        showToast("Lỗi Cài Office", errTxt, "error");
 
       }
 
@@ -9879,6 +9922,8 @@ getAppIconMarkup(app) +
 
 
   window.downloadOffice = async function() {
+
+    if (typeof openUniversalLog === "function") openUniversalLog();
 
     logOffice("DOWNLOAD", "Đang tải gói dữ liệu Office ODT từ máy chủ CDN Microsoft...", "text-secondary");
 
@@ -9898,15 +9943,17 @@ getAppIconMarkup(app) +
 
       if (res && res.success) {
 
-        logOffice("SUCCESS", "Tiến trình tải dữ liệu Office đã hoàn tất!", "text-tertiary");
+        logOffice("PROGRESS", res.message || "Đang tải dữ liệu Office ODT (xem chi tiết tại Console Log)...", "text-tertiary");
 
-        showToast("Tải Office", "Đã tải xong gói dữ liệu Office!", "success");
+        showToast("Tải Office", res.message || "Đã khởi chạy tiến trình tải gói Office!", "info");
 
       } else {
 
-        logOffice("ERROR", (res && res.message) || "Không thể tải gói Office", "text-error");
+        const errTxt = (res && res.message) ? res.message : "Không thể kết nối tới dịch vụ nền VUONGTT Engine!";
 
-        showToast("Lỗi Tải Office", res ? res.message : "Thất bại", "error");
+        logOffice("ERROR", errTxt, "text-error");
+
+        showToast("Lỗi Tải Office", errTxt, "error");
 
       }
 
@@ -12635,7 +12682,11 @@ getAppIconMarkup(app) +
     }
   }
 
+  let isPollingUniversalLogs = false;
+
   async function pollUniversalLogs() {
+    if (isPollingUniversalLogs) return;
+    isPollingUniversalLogs = true;
     try {
       const res = await invokeRust("get_install_logs");
       if (!res) return;
@@ -12684,6 +12735,8 @@ getAppIconMarkup(app) +
       }
     } catch (_) {
       // Non-blocking log polling
+    } finally {
+      isPollingUniversalLogs = false;
     }
   }
 
@@ -12848,19 +12901,15 @@ getAppIconMarkup(app) +
 
 
 
-  window.addEventListener("beforeunload", () => {
-
+  const sendExitBeacon = () => {
     try {
-
       if (navigator.sendBeacon) {
-
         navigator.sendBeacon("/api/exit");
-
       }
-
     } catch (_) {}
-
-  });
+  };
+  window.addEventListener("beforeunload", sendExitBeacon);
+  window.addEventListener("pagehide", sendExitBeacon);
 
 
   // ===================== ZALO DATA MANAGER =====================

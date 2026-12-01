@@ -149,7 +149,7 @@ const EMBEDDED_TROUBLESHOOT_DB: &str = include_str!("../../src/Data/Troubleshoot
 
 const EMBEDDED_JS: &str = include_str!("../../src-ui/app.js");
 const EMBEDDED_TAILWIND_JS: &str = include_str!("../../src-ui/tailwind.js");
-pub const APP_VERSION: &str = "20.5.909.253";
+pub const APP_VERSION: &str = "20.5.909.254";
 
 fn get_embedded_office_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
     let clean = path.trim_start_matches('/').to_lowercase();
@@ -755,6 +755,7 @@ fn main() {
             format!("--user-data-dir={}", profile_dir.to_string_lossy()),
             "--window-size=1440,900".to_string(),
             "--disable-features=Translate,PrivacySandboxSettings4".to_string(),
+            "--disable-background-timer-throttling".to_string(),
             "--no-first-run".to_string(),
             "--no-default-browser-check".to_string(),
         ]);
@@ -779,12 +780,12 @@ fn main() {
             if has_connected.load(Ordering::SeqCst) {
                 // Sau khi client Ã„â€˜ÃƒÂ£ kÃ¡ÂºÂ¿t nÃ¡Â»â€˜i lÃ¡ÂºÂ§n Ã„â€˜Ã¡ÂºÂ§u:
                 // NÃ¡ÂºÂ¿u quÃƒÂ¡ 6 giÃƒÂ¢y khÃƒÂ´ng cÃƒÂ²n heartbeat/request -> CÃ¡Â»Â­a sÃ¡Â»â€¢ Edge Ã„â€˜ÃƒÂ£ Ã„â€˜ÃƒÂ³ng -> TÃ¡Â»Â± Ã„â€˜Ã¡Â»â„¢ng thoÃƒÂ¡t sÃ¡ÂºÂ¡ch sÃ¡ÂºÂ½!
-                if elapsed > std::time::Duration::from_secs(6) {
+                if elapsed > std::time::Duration::from_secs(300) {
                     break;
                 }
             } else {
                 // ChÃ¡Â»Â tÃ¡Â»â€˜i Ã„â€˜a 60 giÃƒÂ¢y cho Edge mÃ¡Â»Å¸ vÃƒÂ  gÃ¡Â»Â­i request Ã„â€˜Ã¡ÂºÂ§u tiÃƒÂªn
-                if elapsed > std::time::Duration::from_secs(60) {
+                if elapsed > std::time::Duration::from_secs(90) {
                     break;
                 }
             }

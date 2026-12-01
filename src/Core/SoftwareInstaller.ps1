@@ -1115,7 +1115,7 @@ function Install-VUONGTTApp {
         }
     }
 
-    $app = $script:VUONGTT_APPS | Where-Object { $_.Id -eq $AppId }
+    $app = $script:VUONGTT_APPS | Where-Object { $_.Id -ieq $AppId -or ($_.WingetId -and $_.WingetId -ieq $AppId) } | Select-Object -First 1
     if (-not $app) { return "Không tìm thấy phần mềm: $AppId" }
 
     if ($app.IsOffice) {

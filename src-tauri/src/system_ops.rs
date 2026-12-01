@@ -39,17 +39,37 @@ use std::sync::Mutex;
 
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+const EMBEDDED_SOFTWARE_DB: &str = include_str!("../../src/Data/SoftwareDatabase.json");
+const EMBEDDED_SOFTWARE_INSTALLER_PS1: &str = include_str!("../../src/Core/SoftwareInstaller.ps1");
 
+fn ensure_embedded_software_runtime() -> Option<PathBuf> {
+    let repo = get_repo_dir();
+    let repo_script = repo.join("src").join("Core").join("SoftwareInstaller.ps1");
+    if repo_script.exists() {
+        return Some(repo_script);
+    }
 
+    let base_dir = std::env::var_os("ProgramData")
+        .map(|v| PathBuf::from(v).join("VUONGTT_Toolkit").join("runtime").join("src"))
+        .unwrap_or_else(|| std::env::temp_dir().join("VUONGTT_Toolkit_Runtime").join("src"));
+    let core_dir = base_dir.join("Core");
+    let data_dir = base_dir.join("Data");
+    let _ = fs::create_dir_all(&core_dir);
+    let _ = fs::create_dir_all(&data_dir);
 
+    let script_path = core_dir.join("SoftwareInstaller.ps1");
+    let db_path = data_dir.join("SoftwareDatabase.json");
+    let _ = fs::write(&script_path, EMBEDDED_SOFTWARE_INSTALLER_PS1.as_bytes());
+    let _ = fs::write(&db_path, EMBEDDED_SOFTWARE_DB.trim_start_matches('\u{feff}').as_bytes());
 
-
-
+    if script_path.exists() {
+        Some(script_path)
+    } else {
+        None
+    }
+}
 
 #[cfg(windows)]
-
-
-
 use std::os::windows::process::CommandExt;
 
 
@@ -4258,602 +4278,295 @@ if ($res) {{
 
 
 
-        let mut installed_count = 0;
-
-
-
-        for app_id in &app_ids {
-
-
-
-            append_log(&format!("[TIẾN TRÌNH] Đang tải và cài đặt: {}...", app_id));
-
-
-
-            let dynamic_winget: String;
-
-
-
-            let win_cmd = match app_id.as_str() {
-
-
-
-                // === TRÌNH DUYỆT (BROWSERS) ===
-
-
-
-                "google-chrome" | "chrome" => r#"winget install --id Google.Chrome -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "firefox" | "mozilla-firefox" => r#"winget install --id Mozilla.Firefox -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "edge" | "microsoft-edge" => r#"winget install --id Microsoft.Edge -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "brave" | "brave-browser" => r#"winget install --id Brave.Brave -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "coccoc" | "coc-coc-browser" => r#"winget install --id CocCoc.CocCoc -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "vivaldi" | "vivaldi-browser" => r#"winget install --id Vivaldi.Vivaldi -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "opera" | "opera-one" => r#"winget install --id Opera.Opera -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "tor" | "tor-browser" => r#"winget install --id TorProject.TorBrowser -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "zen" | "zen-browser" => r#"winget install --id Zen-Team.Zen-Browser -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === LIÊN LẠC (COMMS) ===
-
-
-
-                "zalo" => r#"powershell -Command "$dl = '$env:TEMPZaloSetup.exe'; (New-Object System.Net.WebClient).DownloadFile('https://res-download-pc-te-vncdn.zadn.vn/pc/ZaloSetup-26.9.10.exe', $dl); Start-Process $dl -ArgumentList '/S' -Wait; Remove-Item $dl -Force""#,
-
-
-
-                "telegram" | "telegram-desktop" => r#"winget install --id Telegram.TelegramDesktop -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "discord" => r#"winget install --id Discord.Discord -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "messenger" => r#"powershell -Command "Start-Process 'https://www.microsoft.com/store/apps/9WZDNCRF0083'""#,
-
-
-
-                "skype" => r#"winget install --id Microsoft.Skype -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "slack" => r#"winget install --id SlackTechnologies.Slack -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "teams" | "microsoft-teams" => r#"winget install --id Microsoft.Teams -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "viber" | "viber-desktop" => r#"winget install --id Viber.Viber -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "zoom" | "zoom-workplace" => r#"winget install --id Zoom.Zoom -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === LẬP TRÌNH (DEV) ===
-
-
-
-                "vscode" | "visual-studio-code" => r#"winget install --id Microsoft.VisualStudioCode -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "git" => r#"winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "docker" | "docker-desktop" => r#"winget install --id Docker.DockerDesktop -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "nodejs" => r#"winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "python" => r#"winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "dbeaver" | "dbeaver-community" => r#"winget install --id dbeaver.dbeaver -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "postman" | "postman-client" => r#"winget install --id Postman.Postman -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "cursor" | "cursor-ide" => r#"winget install --id Anysphere.Cursor -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "android-studio" => r#"winget install --id Google.AndroidStudio -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === VĂN PHÒNG & THIẾT KẾ (OFFICE) ===
-
-
-
-                "office-ltsc" | "microsoft-office-ltsc" => r#"powershell -Command "Start-Process 'https://www.microsoft.com/en-us/download/details.aspx?id=49117'""#,
-
-
-
-                "libreoffice" | "libreoffice-suite" => r#"winget install --id TheDocumentFoundation.LibreOffice -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "wps-office" => r#"winget install --id Kingsoft.WPSOffice -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "foxitpdf" | "foxit-reader" | "foxit-kyso" => r#"winget install --id Foxit.FoxitReader -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "acrobat" | "adobe-acrobat-reader" => r#"winget install --id Adobe.Acrobat.Reader.64-bit -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "photoshop" | "adobe-photoshop-2024" => r#"powershell -Command "Start-Process 'https://www.adobe.com/products/photoshop/free-trial-download.html'""#,
-
-
-
-                "illustrator" | "adobe-illustrator-2024" => r#"powershell -Command "Start-Process 'https://www.adobe.com/products/illustrator/free-trial-download.html'""#,
-
-
-
-                "coreldraw" | "coreldraw-graphics" => r#"powershell -Command "Start-Process 'https://www.coreldraw.com/en/pages/download/'""#,
-
-
-
-                "canva" | "canva-desktop" => r#"winget install --id Canva.Canva -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === CÔNG CỤ MICROSOFT ===
-
-
-
-                "ms365" | "microsoft-365-apps" => r#"powershell -Command "Start-Process 'https://www.microsoft.com/en-us/microsoft-365/download-office'""#,
-
-
-
-                "onedrive" | "microsoft-onedrive" => r#"winget install --id Microsoft.OneDrive -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "powertoys" | "microsoft-powertoys" => r#"winget install --id Microsoft.PowerToys -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "pcmanager" | "microsoft-pc-manager" => r#"winget install --id Microsoft.PCManager -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "vcredist" | "visual-c++-all-in-one" => r#"powershell -Command "$url='https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe'; $dl="$env:TEMP credist_aio.exe"; (New-Object System.Net.WebClient).DownloadFile($url,$dl); Start-Process $dl -ArgumentList '/ai' -Wait; Remove-Item $dl -Force""#,
-
-
-
-                "dotnet8" | ".net-desktop-runtime-8.0" => r#"winget install --id Microsoft.DotNet.DesktopRuntime.8 -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "directx" | "directx-end-user-runtimes" => r#"powershell -Command "Start-Process 'https://www.microsoft.com/en-us/download/details.aspx?id=35'""#,
-
-
-
-                "wt" | "windows-terminal" => r#"winget install --id Microsoft.WindowsTerminal -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "sysinternals" | "sysinternals-suite" => r#"winget install --id Microsoft.Sysinternals -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === GAMING ===
-
-
-
-                "steam" | "steam-client" => r#"winget install --id Valve.Steam -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "epic-games" | "epic-games-launcher" => r#"winget install --id EpicGames.EpicGamesLauncher -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "garena" | "garena-pc-client" => r#"powershell -Command "$dl='$env:TEMPGarenaSetup.exe'; (New-Object System.Net.WebClient).DownloadFile('https://dl.garenanow.com/live/garena/installer/GarenaSetup.exe',$dl); Start-Process $dl -ArgumentList '/S' -Wait; Remove-Item $dl -Force""#,
-
-
-
-                "riot" | "riot-games-client" => r#"winget install --id RiotGames.RiotClient -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "roblox" | "roblox-player-studio" => r#"winget install --id Roblox.Roblox -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "ea-app" | "ea-app-desktop" => r#"winget install --id ElectronicArts.EADesktop -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "battlenet" | "battle.net-client" => r#"winget install --id Blizzard.BattleNet -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "ldplayer" | "ldplayer-9-android" => r#"winget install --id LDPlayer.LDPlayer -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === ĐA PHƯƠNG TIỆN (MULTIMEDIA) ===
-
-
-
-                "vlc" | "vlc-media-player" => r#"winget install --id VideoLAN.VLC -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "klite" | "k-lite-mega-codec-pack" => r#"powershell -Command "$dl='$env:TEMPklitecodec.exe'; (New-Object System.Net.WebClient).DownloadFile('https://files3.codecguide.com/K-Lite_Codec_Pack_1870_Mega.exe',$dl); Start-Process $dl -ArgumentList '/verysilent' -Wait; Remove-Item $dl -Force""#,
-
-
-
-                "potplayer" | "potplayer-64-bit" => r#"winget install --id Daum.PotPlayer -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "obs" | "obs-studio" => r#"winget install --id OBSProject.OBSStudio -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "capcut" | "capcut-pc" => r#"winget install --id ByteDance.CapCut -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "audacity" | "audacity-audio-editor" => r#"winget install --id Audacity.Audacity -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "formatfactory" | "format-factory" => r#"powershell -Command "Start-Process 'https://www.pcfreetime.com/formatfactory/EN/index.html'""#,
-
-
-
-                "handbrake" | "handbrake-transcoder" => r#"winget install --id HandBrake.HandBrake -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "foobar2000" | "foobar2000-audio" => r#"winget install --id PeterPawlowski.foobar2000 -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-
-
-
-
-                // === NGHIỆP VỤ VIỆT NAM ===
-
-
-
-                "htkk" => r#"powershell -Command "Start-Process 'https://www.gdt.gov.vn/wps/portal/home/dich-vu-thue/khai-thue-qua-mang/phan-mem-ho-tro-ke-khai-thue'""#,
-
-
-
-                "itaxviewer" => r#"powershell -Command "Start-Process 'https://www.gdt.gov.vn/wps/portal/home/dich-vu-thue/hoa-don-dien-tu'""#,
-
-
-
-                "esigner" => r#"powershell -Command "Start-Process 'https://thuedientu.gdt.gov.vn'""#,
-
-
-
-                "misa" => r#"powershell -Command "Start-Process 'https://www.misa.vn/phan-mem/misa-sme'""#,
-
-
-
-                "plugin-kyso" | "plugin-ky-so-dvcqg" => r#"powershell -Command "Start-Process 'https://dichvucong.gov.vn'""#,
-
-
-
-                "viettel-ca" => r#"powershell -Command "Start-Process 'https://ca.viettel.vn'""#,
-
-
-
-                "vnpt-ca" => r#"powershell -Command "Start-Process 'https://ca.vnpt.vn'""#,
-
-
-
-                "fpt-ca" => r#"powershell -Command "Start-Process 'https://ca.fpt.vn'""#,
-
-
-
-
-
-
-
-                // === TIẾNG VIỆT & TIỆN ÍCH ===
-
-
-
-                "unikey" => r#"powershell -Command "$dl='$env:TEMPUniKey.zip'; (New-Object System.Net.WebClient).DownloadFile('https://www.unikey.org/assets/release/unikey43RC5-200929-win64.zip',$dl); Expand-Archive -Path $dl -DestinationPath 'C:ToolsUniKey' -Force; Remove-Item $dl -Force; Start-Process 'C:ToolsUniKeyUniKeyNT.exe'""#,
-
-
-
-                "evkey" => r#"powershell -Command "$dl='$env:TEMPEVKey.zip'; (New-Object System.Net.WebClient).DownloadFile('https://evkeyvn.com/download/EVKey64.zip',$dl); Expand-Archive -Path $dl -DestinationPath 'C:ToolsEVKey' -Force; Remove-Item $dl -Force; Start-Process 'C:ToolsEVKeyEVKey64.exe'""#,
-
-
-
-                "winrar" => r#"winget install --id RARLab.WinRAR -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "7zip" | "7-zip" => r#"winget install --id 7zip.7zip -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "anydesk" => r#"winget install --id AnyDeskSoftwareGmbH.AnyDesk -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "ultraviewer" => r#"winget install --id UltraViewer.UltraViewer -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "rustdesk" => r#"winget install --id RustDesk.RustDesk -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "crystaldiskinfo" => r#"winget install --id CrystalDewWorld.CrystalDiskInfo -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "cpuz" | "cpu-z" | "cpu-z-hardware-info" => r#"winget install --id CPUID.CPU-Z -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                "faststone" | "faststone-capture" => r#"powershell -Command "Start-Process 'https://www.faststone.org/FSCaptureDownload.htm'""#,
-
-
-
-                _ => {
-
-
-
-                    let is_valid_pkg_id = app_id.contains('.') 
-
-
-
-                        && app_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
-
-
-
-                    if is_valid_pkg_id {
-
-
-
-                        dynamic_winget = format!(
-
-
-
-                            r#"winget install --id {} -e --silent --accept-package-agreements --accept-source-agreements"#,
-
-
-
-                            app_id
-
-
-
-                        );
-
-
-
-                        dynamic_winget.as_str()
-
-
-
-                    } else {
-
-
-
-                        ""
-
-
-
-                    }
-
-
-
+        let sw_script_opt = ensure_embedded_software_runtime();
+        let tasks: Vec<(String, String)> = app_ids
+            .iter()
+            .map(|app_id| {
+                let is_safe_id = !app_id.is_empty()
+                    && app_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+                if !is_safe_id {
+                    return (app_id.clone(), "__INVALID_ID__".to_string());
+                }
+                let winget_id = match app_id.as_str() {
+                    "google-chrome" | "chrome" => Some("Google.Chrome"),
+                    "firefox" | "mozilla-firefox" => Some("Mozilla.Firefox"),
+                    "edge" | "microsoft-edge" => Some("Microsoft.Edge"),
+                    "brave" | "brave-browser" => Some("Brave.Brave"),
+                    "coccoc" | "coc-coc-browser" => Some("CocCoc.CocCoc"),
+                    "vivaldi" | "vivaldi-browser" => Some("Vivaldi.Vivaldi"),
+                    "opera" | "opera-one" => Some("Opera.Opera"),
+                    "tor" | "tor-browser" => Some("TorProject.TorBrowser"),
+                    "zen" | "zen-browser" => Some("Zen-Team.Zen-Browser"),
+                    "telegram" | "telegram-desktop" => Some("Telegram.TelegramDesktop"),
+                    "discord" => Some("Discord.Discord"),
+                    "skype" => Some("Microsoft.Skype"),
+                    "slack" => Some("SlackTechnologies.Slack"),
+                    "teams" | "microsoft-teams" => Some("Microsoft.Teams"),
+                    "viber" | "viber-desktop" => Some("Viber.Viber"),
+                    "zoom" | "zoom-workplace" => Some("Zoom.Zoom"),
+                    "vscode" | "visual-studio-code" => Some("Microsoft.VisualStudioCode"),
+                    "git" => Some("Git.Git"),
+                    "docker" | "docker-desktop" => Some("Docker.DockerDesktop"),
+                    "nodejs" => Some("OpenJS.NodeJS.LTS"),
+                    "python" => Some("Python.Python.3.12"),
+                    "dbeaver" | "dbeaver-community" => Some("dbeaver.dbeaver"),
+                    "postman" | "postman-client" => Some("Postman.Postman"),
+                    "cursor" | "cursor-ide" => Some("Anysphere.Cursor"),
+                    "android-studio" => Some("Google.AndroidStudio"),
+                    "libreoffice" | "libreoffice-suite" => Some("TheDocumentFoundation.LibreOffice"),
+                    "wps-office" => Some("Kingsoft.WPSOffice"),
+                    "foxitpdf" | "foxit-reader" | "foxit-kyso" => Some("Foxit.FoxitReader"),
+                    "acrobat" | "adobe-acrobat-reader" => Some("Adobe.Acrobat.Reader.64-bit"),
+                    "canva" | "canva-desktop" => Some("Canva.Canva"),
+                    "onedrive" | "microsoft-onedrive" => Some("Microsoft.OneDrive"),
+                    "powertoys" | "microsoft-powertoys" => Some("Microsoft.PowerToys"),
+                    "pcmanager" | "microsoft-pc-manager" => Some("Microsoft.PCManager"),
+                    "dotnet8" | ".net-desktop-runtime-8.0" => Some("Microsoft.DotNet.DesktopRuntime.8"),
+                    "wt" | "windows-terminal" => Some("Microsoft.WindowsTerminal"),
+                    "sysinternals" | "sysinternals-suite" => Some("Microsoft.Sysinternals"),
+                    "steam" | "steam-client" => Some("Valve.Steam"),
+                    "epic-games" | "epic-games-launcher" => Some("EpicGames.EpicGamesLauncher"),
+                    "riot" | "riot-games-client" => Some("RiotGames.RiotClient"),
+                    "roblox" | "roblox-player-studio" => Some("Roblox.Roblox"),
+                    "ea-app" | "ea-app-desktop" => Some("ElectronicArts.EADesktop"),
+                    "battlenet" | "battle.net-client" => Some("Blizzard.BattleNet"),
+                    "ldplayer" | "ldplayer-9-android" => Some("LDPlayer.LDPlayer"),
+                    "vlc" | "vlc-media-player" => Some("VideoLAN.VLC"),
+                    "potplayer" | "potplayer-64-bit" => Some("Daum.PotPlayer"),
+                    "obs" | "obs-studio" => Some("OBSProject.OBSStudio"),
+                    "capcut" | "capcut-pc" => Some("ByteDance.CapCut"),
+                    "audacity" | "audacity-audio-editor" => Some("Audacity.Audacity"),
+                    "handbrake" | "handbrake-transcoder" => Some("HandBrake.HandBrake"),
+                    "foobar2000" | "foobar2000-audio" => Some("PeterPawlowski.foobar2000"),
+                    "winrar" => Some("RARLab.WinRAR"),
+                    "7zip" | "7-zip" => Some("7zip.7zip"),
+                    "anydesk" => Some("AnyDeskSoftwareGmbH.AnyDesk"),
+                    "ultraviewer" => Some("DucFabulous.UltraViewer"),
+                    "rustdesk" => Some("RustDesk.RustDesk"),
+                    "crystaldiskinfo" => Some("CrystalDewWorld.CrystalDiskInfo"),
+                    "cpuz" | "cpu-z" | "cpu-z-hardware-info" => Some("CPUID.CPU-Z"),
+                    _ if app_id.contains('.') => Some(app_id.as_str()),
+                    _ => None,
+                };
+                if let Some(wid) = winget_id {
+                    return (app_id.clone(), format!("WINGET:{}", wid));
+                }
+                let direct_cmd = match app_id.as_str() {
+                    "zalo" => "DIRECT_PS:zalo",
+                    "vcredist" | "visual-c++-all-in-one" => r#"RAW_PS:$url='https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe'; $dl="$env:TEMP\vcredist_aio.exe"; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (New-Object System.Net.WebClient).DownloadFile($url,$dl); $p=Start-Process $dl -ArgumentList '/ai' -Wait -PassThru; Remove-Item $dl -Force -ErrorAction SilentlyContinue; if($p.ExitCode -eq 0){'OK:Direct'}else{"ERR:Exit $($p.ExitCode)"}"#,
+                    "garena" | "garena-pc-client" => r#"RAW_PS:$dl="$env:TEMP\GarenaSetup.exe"; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (New-Object System.Net.WebClient).DownloadFile('https://dl.garenanow.com/live/garena/installer/GarenaSetup.exe',$dl); $p=Start-Process $dl -ArgumentList '/S' -Wait -PassThru; Remove-Item $dl -Force -ErrorAction SilentlyContinue; if($p.ExitCode -eq 0){'OK:Direct'}else{"ERR:Exit $($p.ExitCode)"}"#,
+                    "klite" | "k-lite-mega-codec-pack" => "DIRECT_PS:klite",
+                    "unikey" => "DIRECT_PS:unikey",
+                    "evkey" => "DIRECT_PS:evkey",
+                    "messenger" => "OPEN_URL:https://www.microsoft.com/store/apps/9WZDNCRF0083",
+                    "office-ltsc" | "microsoft-office-ltsc" => "OPEN_URL:https://www.microsoft.com/en-us/download/details.aspx?id=49117",
+                    "photoshop" | "adobe-photoshop-2024" => "OPEN_URL:https://www.adobe.com/products/photoshop/free-trial-download.html",
+                    "illustrator" | "adobe-illustrator-2024" => "OPEN_URL:https://www.adobe.com/products/illustrator/free-trial-download.html",
+                    "coreldraw" | "coreldraw-graphics" => "OPEN_URL:https://www.coreldraw.com/en/pages/download/",
+                    "ms365" | "microsoft-365-apps" => "OPEN_URL:https://www.microsoft.com/en-us/microsoft-365/download-office",
+                    "directx" | "directx-end-user-runtimes" => "OPEN_URL:https://www.microsoft.com/en-us/download/details.aspx?id=35",
+                    "formatfactory" | "format-factory" => "OPEN_URL:https://www.pcfreetime.com/formatfactory/EN/index.html",
+                    "htkk" => "DIRECT_PS:htkk",
+                    "itaxviewer" => "DIRECT_PS:itaxviewer",
+                    "esigner" => "DIRECT_PS:esigner",
+                    "misa" => "DIRECT_PS:misasme",
+                    "plugin-kyso" | "plugin-ky-so-dvcqg" => "DIRECT_PS:dvcplugin",
+                    "viettel-ca" => "DIRECT_PS:vietteltoken",
+                    "vnpt-ca" => "DIRECT_PS:vnpttoken",
+                    "fpt-ca" => "OPEN_URL:https://ca.fpt.vn",
+                    "faststone" | "faststone-capture" => "OPEN_URL:https://www.faststone.org/FSCaptureDownload.htm",
+                    _ => "DIRECT_PS:__SELF__",
+                };
+                (app_id.clone(), direct_cmd.to_string())
+            })
+            .collect();
+
+        let total_tasks = tasks.len();
+        append_log(&format!("[HÀNG ĐỢI] Đã đưa {} ứng dụng vào hàng đợi cài đặt tuần tự (Kiểm chứng kết quả & Auto-Fallback).", total_tasks));
+
+        #[cfg(not(test))]
+        std::thread::spawn(move || {
+            let sw_path_str = sw_script_opt
+                .as_ref()
+                .map(|p| p.to_string_lossy().replace('\'', "''"))
+                .unwrap_or_default();
+            let mut ok_count = 0usize;
+            let mut fail_count = 0usize;
+            let mut failed_names: Vec<String> = Vec::new();
+
+            for (idx, (app_id, spec)) in tasks.into_iter().enumerate() {
+                if spec == "__INVALID_ID__" {
+                    fail_count += 1;
+                    failed_names.push(app_id.clone());
+                    append_log(&format!("[CẢNH BÁO] Từ chối mã gói không hợp lệ: {}", app_id));
+                    continue;
                 }
 
+                append_log(&format!("[TIẾN TRÌNH {}/{}] Đang tải và cài đặt: {}...", idx + 1, total_tasks, app_id));
 
+                let ps_code = if let Some(wid) = spec.strip_prefix("WINGET:") {
+                    let safe_wid = wid.replace('\'', "''");
+                    let safe_app = app_id.replace('\'', "''");
+                    format!(
+                        r#"
+$ErrorActionPreference = 'Continue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$wid = '{safe_wid}'
+$appId = '{safe_app}'
+$swScript = '{sw_path_str}'
+$installed = $false
+$detail = ''
 
-            };
+$wingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
+if ($wingetCmd) {{
+    try {{
+        $out = & winget.exe install --id "$wid" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        $okCodes = @(0, 3010, 1641, -1978335189, -1978335135, -1978335215)
+        if (($okCodes -contains $code) -or ($out -match 'Successfully installed|No available upgrade found|already installed|No newer package versions')) {{
+            $installed = $true
+            $detail = "Winget OK (exit $code)"
+        }} else {{
+            $lastLine = ($out -split "`r?`n" | Where-Object {{ $_.Trim() -ne '' }} | Select-Object -Last 1)
+            $detail = "Winget mã $code`: $lastLine"
+        }}
+    }} catch {{
+        $detail = "Winget lỗi: $($_.Exception.Message)"
+    }}
+}} else {{
+    $detail = 'Không có winget.exe trên máy'
+}}
 
+if (-not $installed -and $swScript -and (Test-Path $swScript)) {{
+    try {{
+        . $swScript
+        if (Get-Command Install-VUONGTTApp -ErrorAction SilentlyContinue) {{
+            $fbRes = Install-VUONGTTApp -AppId $appId -PreferDirect:$true -AutoLaunch:$false
+            if ($fbRes -and ($fbRes -notmatch 'Lỗi|thất bại|Không tìm thấy|Chưa cấu hình|yêu cầu tiện ích WinGet')) {{
+                $installed = $true
+                $detail = "Direct Fallback OK: $fbRes"
+            }} elseif ($fbRes) {{
+                $detail = "$detail | Fallback: $fbRes"
+            }}
+        }}
+    }} catch {{
+        $detail = "$detail | Fallback lỗi: $($_.Exception.Message)"
+    }}
+}}
 
-
-
-
-
-
-            if !win_cmd.is_empty() {
-
-
-
-                let mut cmd = Command::new("cmd");
-
-
-
-                cmd.args(["/c", win_cmd]);
-
-
-
-                #[cfg(windows)]
-
-
-
-                cmd.creation_flags(CREATE_NO_WINDOW);
-
-
-
-                let _ = cmd.spawn();
-
-
-
-                installed_count += 1;
-
-
-
-                append_log(&format!("[THÀNH CÔNG] Đã kích hoạt cài đặt: {}", app_id));
-
-
-
-            } else {
-
-
-
-                let repo = get_repo_dir();
-
-
-
-                let sw_script = repo.join("src").join("Core").join("SoftwareInstaller.ps1");
-
-
-
-                let ps_code = format!(
-
-
-
-                    r#"if (Test-Path '{}') {{ . '{}'; if (Get-Command Install-VUONGTTApp -ErrorAction SilentlyContinue) {{ Install-VUONGTTApp -AppId '{}' -PreferDirect:$true -AutoLaunch:$false }} }}"#,
-
-
-
-                    sw_script.to_string_lossy(),
-
-
-
-                    sw_script.to_string_lossy(),
-
-
-
-                    app_id.replace('\'', "''")
-
-
-
-                );
-
-
+if ($installed) {{
+    Write-Output "OK:$detail"
+}} else {{
+    Write-Output "ERR:$detail"
+}}
+"#
+                    )
+                } else if let Some(target_id) = spec.strip_prefix("DIRECT_PS:") {
+                    let resolved = if target_id == "__SELF__" { app_id.as_str() } else { target_id };
+                    let safe_res = resolved.replace('\'', "''");
+                    format!(
+                        r#"
+$ErrorActionPreference = 'Continue'
+$swScript = '{sw_path_str}'
+if ($swScript -and (Test-Path $swScript)) {{
+    try {{
+        . $swScript
+        $fbRes = Install-VUONGTTApp -AppId '{safe_res}' -PreferDirect:$true -AutoLaunch:$false
+        if ($fbRes -and ($fbRes -notmatch 'Lỗi|thất bại|Không tìm thấy|Chưa cấu hình|yêu cầu tiện ích WinGet')) {{
+            Write-Output "OK:$fbRes"
+        }} else {{
+            Write-Output "ERR:$fbRes"
+        }}
+    }} catch {{
+        Write-Output "ERR:$($_.Exception.Message)"
+    }}
+}} else {{
+    Write-Output 'ERR:Không tìm thấy engine SoftwareInstaller.ps1'
+}}
+"#
+                    )
+                } else if let Some(url) = spec.strip_prefix("OPEN_URL:") {
+                    let safe_url = url.replace('\'', "''");
+                    format!(
+                        r#"try {{ Start-Process '{safe_url}' -ErrorAction Stop; Write-Output 'OK:Đã mở liên kết tải chính thức' }} catch {{ Write-Output "ERR:$($_.Exception.Message)" }}"#
+                    )
+                } else if let Some(raw_ps) = spec.strip_prefix("RAW_PS:") {
+                    format!(
+                        r#"try {{ $res = & {{ {raw_ps} }}; if ($res -like 'OK:*') {{ Write-Output $res }} else {{ Write-Output "ERR:$res" }} }} catch {{ Write-Output "ERR:$($_.Exception.Message)" }}"#
+                    )
+                } else {
+                    r#"Write-Output 'ERR:Không xác định được phương thức cài đặt'"#.to_string()
+                };
 
                 let mut cmd = Command::new("powershell");
-
-
-
                 cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_code]);
-
-
-
                 #[cfg(windows)]
-
-
-
                 cmd.creation_flags(CREATE_NO_WINDOW);
 
-
-
-                let _ = cmd.spawn();
-
-
-
-                installed_count += 1;
-
-
-
-                append_log(&format!("[THÀNH CÔNG] Đã gửi lệnh cài đặt ngầm qua Core Bridge: {}", app_id));
-
-
-
+                match cmd.output() {
+                    Ok(out) => {
+                        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                        if let Some(ok_line) = stdout.lines().rev().find(|l| l.trim().starts_with("OK:")) {
+                            ok_count += 1;
+                            let info = ok_line.trim().trim_start_matches("OK:").trim();
+                            append_log(&format!("[THÀNH CÔNG] {} ({})", app_id, info));
+                        } else {
+                            fail_count += 1;
+                            failed_names.push(app_id.clone());
+                            let err_line = stdout
+                                .lines()
+                                .rev()
+                                .find(|l| l.trim().starts_with("ERR:"))
+                                .map(|l| l.trim().trim_start_matches("ERR:").trim().to_string())
+                                .unwrap_or_else(|| {
+                                    let se = stderr.trim();
+                                    if se.is_empty() {
+                                        format!("Exit code {:?}", out.status.code())
+                                    } else {
+                                        se.lines().next().unwrap_or("Unknown error").to_string()
+                                    }
+                                });
+                            append_log(&format!("[LỖI CÀI ĐẶT] {} thất bại: {}", app_id, err_line));
+                        }
+                    }
+                    Err(e) => {
+                        fail_count += 1;
+                        failed_names.push(app_id.clone());
+                        append_log(&format!("[LỖI CÀI ĐẶT] Không thể chạy tiến trình cho {}: {}", app_id, e));
+                    }
+                }
             }
 
+            if fail_count == 0 {
+                append_log(&format!("[HOÀN TẤT] Đã cài đặt thành công {}/{} ứng dụng!", ok_count, total_tasks));
+            } else if ok_count > 0 {
+                append_log(&format!(
+                    "[CẢNH BÁO] Hàng đợi hoàn tất: {}/{} thành công, {} thất bại ({}).",
+                    ok_count,
+                    total_tasks,
+                    fail_count,
+                    failed_names.join(", ")
+                ));
+            } else {
+                append_log(&format!(
+                    "[LỖI] Cài đặt thất bại toàn bộ 0/{} ứng dụng ({}). Vui lòng kiểm tra kết nối mạng hoặc Winget!",
+                    total_tasks,
+                    failed_names.join(", ")
+                ));
+            }
+        });
 
-
+        #[cfg(test)]
+        {
+            let _ = &sw_script_opt;
+            let _ = &tasks;
         }
 
-
-
-
-
-
-
-        append_log(&format!("[HOÀN TẤT] Quá trình hoàn tất! Đã xử lý {} ứng dụng.", installed_count));
-
-
-
         return (
-
-
-
             true,
-
-
-
-            format!("Đang tiến hành cài đặt tự động ngầm {} ứng dụng đã chọn trong danh sách!", installed_count),
-
-
-
+            format!("Đã đưa {} ứng dụng vào hàng đợi cài đặt (theo dõi kết quả thực tế tại Console Log)...", total_tasks),
         );
-
-
-
     }
 
 
@@ -11596,31 +11309,23 @@ if ('{auto_reboot}' -eq 'True') {{
 
 
 
-        let custom_xml = extract_json_field(params_json, "xml");
+        let custom_xml = extract_json_string(params_json, "xml");
 
-
-
-        let xml_to_use = match custom_xml {
-
-
-
-            Some(x) if !x.trim().is_empty() => x.to_string(),
-
-
-
+        let mut xml_to_use = match custom_xml {
+            Some(x) if !x.trim().is_empty() => x,
             _ => format!(
-
-
-
                 "<Configuration>\n  <Add OfficeClientEdition=\"{client_edition}\" Channel=\"Current\">\n    <Product ID=\"{prod_id}\">\n      <Language ID=\"{lang}\" />\n      <Language ID=\"en-us\" />\n      <ExcludeApp ID=\"Groove\" />\n      <ExcludeApp ID=\"Lync\" />\n    </Product>\n  </Add>\n  <Property Name=\"SharedComputerLicensing\" Value=\"0\" />\n  <Property Name=\"FORCEAPPSHUTDOWN\" Value=\"TRUE\" />\n  <Property Name=\"DeviceBasedLicensing\" Value=\"0\" />\n  <Updates Enabled=\"TRUE\" />\n  <Display Level=\"Full\" AcceptEULA=\"TRUE\" />\n</Configuration>"
-
-
-
             ),
-
-
-
         };
+        xml_to_use = xml_to_use
+            .replace(" PIDKEY=\"\"", "")
+            .replace("PIDKEY=\"\" ", "");
+        if !xml_to_use.contains("<Display") && xml_to_use.contains("</Configuration>") {
+            xml_to_use = xml_to_use.replace(
+                "</Configuration>",
+                "  <Display Level=\"Full\" AcceptEULA=\"TRUE\" />\n</Configuration>",
+            );
+        }
 
 
 
@@ -11733,201 +11438,153 @@ if ('{auto_reboot}' -eq 'True') {{
 
 
         let ps_code = format!(
-
-
-
             r#"
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+$odtDir = Join-Path ([System.IO.Path]::GetTempPath()) "VUONGTT_ODT_Deploy"
+if (-not (Test-Path $odtDir)) {{ New-Item -Path $odtDir -ItemType Directory -Force | Out-Null }}
+$configPath = Join-Path $odtDir "VUONGTT_Office_Config.xml"
+$odtExe = Join-Path $odtDir "officedeploymenttool.exe"
+$setupExe = Join-Path $odtDir "setup.exe"
 
+$b64 = "{}"
+$bytes = [System.Convert]::FromBase64String($b64)
+$xmlContent = [System.Text.Encoding]::UTF8.GetString($bytes)
 
-            $tempDir = [System.IO.Path]::GetTempPath()
+try {{
+    [void][xml]$xmlContent
+}} catch {{
+    Write-Output "ERR:XML_INVALID:$($_.Exception.Message)"
+    exit 1
+}}
+[System.IO.File]::WriteAllText($configPath, $xmlContent, (New-Object System.Text.UTF8Encoding($false)))
 
+$isSetupValid = $false
+if ((Test-Path $setupExe) -and ((Get-Item $setupExe).Length -gt 102400)) {{
+    try {{
+        $vi = (Get-Item $setupExe).VersionInfo
+        if ($vi -and ($vi.FileDescription -match 'Office|Deployment|Click-to-Run|Microsoft' -or $vi.CompanyName -match 'Microsoft')) {{
+            $isSetupValid = $true
+        }}
+    }} catch {{}}
+}}
 
+if (-not $isSetupValid) {{
+    if (Test-Path $setupExe) {{ Remove-Item $setupExe -Force -ErrorAction SilentlyContinue }}
+    $odtDownloaded = $false
+    $odtUrls = @(
+        "https://download.microsoft.com/download/2/7/A/27AF1BE6-DD20-4CB4-B154-EBAB8A7D4A7E/officedeploymenttool_17328-20162.exe"
+    )
+    try {{
+        $page = Invoke-WebRequest -Uri "https://www.microsoft.com/en-us/download/confirmation.aspx?id=49117" -UseBasicParsing -TimeoutSec 15 -ErrorAction SilentlyContinue
+        if ($page -and $page.Content -match 'https://download\.microsoft\.com/download/[^"''>\s]+officedeploymenttool[^"''>\s]+\.exe') {{
+            $odtUrls = @($matches[0]) + $odtUrls
+        }}
+    }} catch {{}}
 
-            $configPath = Join-Path $tempDir "VUONGTT_Office_Config.xml"
-
-
-
-            $odtExe = Join-Path $tempDir "officedeploymenttool.exe"
-
-
-
-            $setupExe = Join-Path $tempDir "setup.exe"
-
-
-
-
-
-
-
-            $b64 = "{}"
-
-
-
-            $bytes = [System.Convert]::FromBase64String($b64)
-
-
-
-            $xmlContent = [System.Text.Encoding]::UTF8.GetString($bytes)
-
-
-
-            [System.IO.File]::WriteAllText($configPath, $xmlContent, [System.Text.Encoding]::UTF8)
-
-
-
-
-
-
-
-            # Tải và giải nén setup.exe từ Microsoft ODT nếu chưa tồn tại
-
-
-
-            if (-not (Test-Path $setupExe)) {{
-
-
-
-                try {{
-
-
-
-                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-
-
-
-                    (New-Object System.Net.WebClient).DownloadFile("https://download.microsoft.com/download/2/7/A/27AF1BE6-DD20-4CB4-B154-EBAB8A7D4A7E/officedeploymenttool_17328-20162.exe", $odtExe)
-
-
-
-                    Start-Process -FilePath $odtExe -ArgumentList "/quiet /extract:`"$tempDir`"" -Wait -NoNewWindow
-
-
-
-                }} catch {{
-
-
-
-                    Write-Warning "Không thể tải gói ODT tự động: $_"
-
-
-
-                }}
-
-
-
+    foreach ($u in ($odtUrls | Select-Object -Unique)) {{
+        try {{
+            $wc = New-Object System.Net.WebClient
+            $wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            $wc.DownloadFile($u, $odtExe)
+            if ((Test-Path $odtExe) -and ((Get-Item $odtExe).Length -gt 102400)) {{
+                $odtDownloaded = $true
+                break
             }}
+        }} catch {{}}
+    }}
 
+    if ($odtDownloaded) {{
+        $extProc = Start-Process -FilePath $odtExe -ArgumentList "/quiet /extract:`"$odtDir`"" -Wait -PassThru -NoNewWindow
+        if ((Test-Path $setupExe) -and ((Get-Item $setupExe).Length -gt 102400)) {{
+            $isSetupValid = $true
+        }}
+    }}
+}}
 
-
-
-
-
-
-            if (Test-Path $setupExe) {{
-
-
-
-                $proc = Start-Process -FilePath $setupExe -ArgumentList "/{} `"$configPath`"" -PassThru
-
-
-
-                Write-Output "ODT_PID:$($proc.Id)"
-
-
-
-            }} else {{
-
-
-
-                # Fallback qua winget nếu setup.exe không giải nén được
-
-
-
-                $winget = Start-Process winget -ArgumentList "install --id Microsoft.Office -e --silent --accept-package-agreements --accept-source-agreements" -PassThru -NoNewWindow
-
-
-
-                Write-Output "WINGET_PID:$($winget.Id)"
-
-
-
+if ($isSetupValid) {{
+    Write-Output "ODT_LAUNCHED"
+    $proc = Start-Process -FilePath $setupExe -ArgumentList "/{} `"$configPath`"" -WorkingDirectory $odtDir -PassThru
+    $proc.WaitForExit()
+    $code = $proc.ExitCode
+    if ($code -eq 0 -or $code -eq 3010 -or $code -eq 1641) {{
+        Write-Output "OK:ODT:$code"
+    }} else {{
+        $logHint = ''
+        try {{
+            $latestLog = Get-ChildItem -Path ([System.IO.Path]::GetTempPath()) -Filter "*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($latestLog) {{
+                $errL = Get-Content $latestLog.FullName -Tail 40 -ErrorAction SilentlyContinue | Where-Object {{ $_ -match 'ErrorCode|PrereqFailure|Exception|Failed' }} | Select-Object -Last 1
+                if ($errL) {{ $logHint = " | Log: $($errL.Trim())" }}
             }}
-
-
-
-            "#,
-
-
-
-
-
-
-
+        }} catch {{}}
+        Write-Output "ERR:ODT_EXIT:$code$logHint"
+    }}
+}} else {{
+    $wingetCmd = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if ($wingetCmd) {{
+        $wOut = & winget.exe install --id Microsoft.Office -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        $wCode = $LASTEXITCODE
+        if ($wCode -eq 0 -or $wCode -eq 3010 -or ($wOut -match 'Successfully installed|already installed')) {{
+            Write-Output "OK:WINGET:$wCode"
+        }} else {{
+            Write-Output "ERR:Không tải được ODT setup.exe và Winget thất bại (mã $wCode)"
+        }}
+    }} else {{
+        Write-Output "ERR:Không tải hoặc giải nén được gói Microsoft Office Deployment Tool (setup.exe). Kiểm tra kết nối mạng!"
+    }}
+}}
+"#,
             b64_xml, odt_mode
-
-
-
-
-
-
-
         );
 
+        append_log("[OFFICE M365] Đã xác thực XML cấu hình, đang tải gói ODT và khởi chạy cài đặt Office...");
 
+        #[cfg(not(test))]
+        std::thread::spawn(move || {
+            let mut cmd = Command::new("powershell");
+            cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_code]);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
 
+            match cmd.output() {
+                Ok(out) => {
+                    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                    if let Some(ok_line) = stdout.lines().rev().find(|l| l.trim().starts_with("OK:")) {
+                        append_log(&format!("[THÀNH CÔNG] Triển khai Microsoft Office hoàn tất ({})!", ok_line.trim()));
+                    } else {
+                        let err_msg = stdout
+                            .lines()
+                            .rev()
+                            .find(|l| l.trim().starts_with("ERR:"))
+                            .map(|l| l.trim().trim_start_matches("ERR:").trim().to_string())
+                            .unwrap_or_else(|| {
+                                let se = stderr.trim();
+                                if se.is_empty() {
+                                    format!("Tiến trình kết thúc với mã {:?}", out.status.code())
+                                } else {
+                                    se.lines().next().unwrap_or("Lỗi không xác định").to_string()
+                                }
+                            });
+                        append_log(&format!("[LỖI CÀI OFFICE] {}", err_msg));
+                    }
+                }
+                Err(e) => {
+                    append_log(&format!("[LỖI CÀI OFFICE] Không thể khởi chạy PowerShell cho Office ODT: {}", e));
+                }
+            }
+        });
 
-
-
-
-        let mut cmd = Command::new("powershell");
-
-
-
-        cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_code]);
-
-
-
-        #[cfg(windows)]
-
-
-
-        cmd.creation_flags(CREATE_NO_WINDOW);
-
-
-
-        let _ = cmd.spawn();
-
-
-
-
-
-
-
-        append_log("[TIẾN TRÌNH] Đã gửi lệnh triển khai Office 365 ProPlus qua ODT setup.exe.");
-
-
-
-        append_log("[THÔNG BÁO] Bộ cài đặt Office 365 ProPlus đang tải ngầm và tự động cấu hình.");
-
-
-
-
-
-
+        #[cfg(test)]
+        {
+            let _ = &ps_code;
+        }
 
         return (
-
-
-
             true,
-
-
-
-            "Đã kích hoạt tiến trình triển khai Office 365 ProPlus AIO tự động ngầm thành công!".to_string(),
-
-
-
+            "Đã tiếp nhận cấu hình Office và khởi chạy tiến trình ODT (theo dõi trạng thái tải/cài đặt thực tế tại Console Log)!".to_string(),
         );
 
 
@@ -27077,6 +26734,30 @@ mod tests {
         let (ok, msg) = execute_system_action("detect_bios_license", "{}");
         assert!(ok, "detect_bios_license should succeed: {}", msg);
         assert!(!msg.contains("?"), "detect_bios_license must not contain corrupted question mark characters: {}", msg);
+    }
+
+    #[test]
+    fn test_install_office_xml_unescaping_and_sanitization() {
+        let payload = r#"{"actionId":"install_office","xml":"<Configuration>\n  <Add OfficeClientEdition=\"64\">\n    <Product ID=\"O365ProPlusRetail\" PIDKEY=\"\">\n      <Language ID=\"en-us\" />\n    </Product>\n  </Add>\n</Configuration>"}"#;
+        let extracted = extract_json_string(payload, "xml").expect("xml must extract");
+        assert!(!extracted.contains("\\\""), "Extracted XML must unescape quotes: {}", extracted);
+        assert!(!extracted.contains("\\n"), "Extracted XML must unescape newlines: {}", extracted);
+        assert!(extracted.contains("<Add OfficeClientEdition=\"64\">"));
+        let (ok, msg) = execute_system_action("install_office", payload);
+        assert!(ok, "install_office dispatch should succeed: {}", msg);
+    }
+
+    #[test]
+    fn test_install_apps_empty_fails_closed() {
+        let (ok, msg) = execute_system_action("install_apps", r#"{"apps":[]}"#);
+        assert!(!ok, "Empty install_apps must return success=false, got: {}", msg);
+    }
+
+    #[test]
+    fn test_ensure_embedded_software_runtime_available() {
+        let script = ensure_embedded_software_runtime();
+        assert!(script.is_some(), "Embedded SoftwareInstaller.ps1 runtime must resolve");
+        assert!(script.unwrap().exists(), "Resolved SoftwareInstaller.ps1 must exist on disk");
     }
 
 }
